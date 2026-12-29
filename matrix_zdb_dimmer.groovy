@@ -36,7 +36,7 @@ import java.util.concurrent.ConcurrentHashMap
 
 metadata {
     definition(name: "Matrix ZDB 5100 (Dimmer)", namespace: "mhtorp", author: "Mathias Husted Torp",
-               importUrl: "https://raw.githubusercontent.com/mhtorp/matrix-zdb-driver/master/matrix_zdb_dimmer.groovy") {
+               importUrl: "https://raw.githubusercontent.com/mhtorp/matrix-zdb-driver/main/matrix_zdb_dimmer.groovy") {
         capability "Actuator"
         capability "Switch"
         capability "SwitchLevel"

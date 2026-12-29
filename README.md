@@ -13,9 +13,9 @@ The drivers are written for hubs running the Z-Wave JS stack. They should also w
 ## Installation
 
 1. In **Drivers Code**, add all three drivers. Use **Import** with these URLs:
-   - `https://raw.githubusercontent.com/mhtorp/matrix-zdb-driver/master/matrix_zdb.groovy`
-   - `https://raw.githubusercontent.com/mhtorp/matrix-zdb-driver/master/matrix_zdb_button.groovy`
-   - `https://raw.githubusercontent.com/mhtorp/matrix-zdb-driver/master/matrix_zdb_dimmer.groovy`
+   - `https://raw.githubusercontent.com/mhtorp/matrix-zdb-driver/main/matrix_zdb.groovy`
+   - `https://raw.githubusercontent.com/mhtorp/matrix-zdb-driver/main/matrix_zdb_button.groovy`
+   - `https://raw.githubusercontent.com/mhtorp/matrix-zdb-driver/main/matrix_zdb_dimmer.groovy`
 2. Include the ZDB5100. Remove the button cover and press the small centre button once; the button 1 LED starts blinking. Include with S2 security if your hub offers it.
 3. If the hub did not pick the driver itself, set the device's type to **Matrix ZDB 5100** and click **Configure**.
 

@@ -36,7 +36,7 @@ import groovy.transform.Field
 
 metadata {
     definition(name: "Matrix ZDB 5100 (Button)", namespace: "mhtorp", author: "Mathias Husted Torp",
-               importUrl: "https://raw.githubusercontent.com/mhtorp/matrix-zdb-driver/master/matrix_zdb_button.groovy") {
+               importUrl: "https://raw.githubusercontent.com/mhtorp/matrix-zdb-driver/main/matrix_zdb_button.groovy") {
         capability "Actuator"
         capability "Switch"
         capability "ColorControl"
