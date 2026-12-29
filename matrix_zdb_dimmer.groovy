@@ -23,8 +23,8 @@ import java.util.concurrent.ConcurrentHashMap
      help: "Actual output at 99%. Device default 99."]
 ]
 
-// When setLevel last started turning the dimmer on or changing its level, per device (see on()). Static rather than
-// state: state is saved when a command finishes, and integrations send on() and setLevel() about 100 ms apart.
+// When setLevel last sent a level above 0, per device (see on()). Static rather than state: state is saved when a
+// command finishes, and integrations send setLevel() and on() about 100 ms apart.
 @Field static final Map<String, Long> LEVEL_SET_AT = new ConcurrentHashMap<>()
 @Field static final Long LEVEL_SET_WINDOW_MS = 2000L
 
@@ -116,31 +116,22 @@ List<Map> desiredParameters() {
 
 // Without a duration, on, off and setLevel use the on/off duration preference (parameter 3).
 
-// Turns on at the turn-on level or the preset level if there is one, otherwise at the last level.
-// A dimmer that is on, or that setLevel has just started turning on, keeps its level: integrations such as Google Home
-// send on() and setLevel() together in either order, and the device would apply the turn-on level, or go to full
-// brightness for a plain on during a fade.
+// Turns on at the turn-on level, the preset level, or else the last level.
+// Does nothing if the dimmer is on or setLevel has just turned it on: integrations such as Google Home send setLevel()
+// and on() together, and the device would otherwise apply the turn-on level, or go to full brightness during a fade.
 void on() {
     if (device.currentValue("switch") == "on" || levelJustSet()) {
         logDebug "on(): already on, level kept"
         return
     }
-    Integer fixed = fixedOnLevel()
     Integer preset = toInt(state.presetLevel)
     state.remove("presetLevel")
-    if (preset && !fixed && turnOnLevelSupported()) {
-        // Parameter 9 holds the preset: a plain on lets the device apply it, as for a button press,
-        // and the device then goes back to remembering the last level.
-        logDebug "on() at the preset level ${preset}% (parameter 9)"
-        parent?.componentOn(device, onOffSeconds())
-        return
-    }
-    Integer level = fixed ?: preset
+    // A one-off preset sits in parameter 9 from firmware 1.08, so a plain on lets the device apply (and clear) it.
+    Integer level = fixedOnLevel() ?: (turnOnLevelSupported() ? null : preset)
+    logDebug "on()${level ? " at ${level}%" : ""}"
     if (level) {
-        logDebug "on() at ${level}%"
         parent?.componentSetLevel(device, deviceLevel(level), onOffSeconds())
     } else {
-        logDebug "on()"
         parent?.componentOn(device, onOffSeconds())
     }
 }
@@ -152,10 +143,10 @@ void off() {
 }
 
 void setLevel(level, duration = null) {
-    Integer l = clamp(toInt(level) ?: 0, 0, 100)
-    Integer value = deviceLevel(l)
-    def secs = duration != null && duration.toString().trim() != "" ? duration : onOffSeconds()
-    logDebug "setLevel(${l}, ${duration}) -> device level ${value}, ${secs} s"
+    Integer value = deviceLevel(toInt(level) ?: 0)
+    Integer secs = toInt(duration)
+    if (secs == null) secs = onOffSeconds()
+    logDebug "setLevel(${level}, ${duration}) -> device level ${value}, ${secs} s"
     if (value > 0) LEVEL_SET_AT.put(deviceKey(), now()) else LEVEL_SET_AT.remove(deviceKey())
     parent?.componentSetLevel(device, value, secs)
 }
