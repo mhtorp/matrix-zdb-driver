@@ -612,6 +612,25 @@ class MatrixZdbSpec extends Specification {
         kids[5].attrs.switch == "on"
     }
 
+    def "the debug log shows the estimated output for the level the device reports"() {
+        given:
+        load()
+
+        when: "device defaults: minimum 0, maximum 99"
+        fromEndpoint(5, report(SwitchMultilevelReport, [value: (short) 50, targetValue: (short) 50, duration: (short) 0]))
+        then:
+        logs.contains("debug: ZDB: dimmer: device level 50 -> output ≈ 50%")
+
+        when: "minimum 20, maximum 40: the device spreads 1-99 over 20-40%"
+        parentState.deviceConfig = ["5": 20, "6": 40]
+        [1, 50, 99].each { fromEndpoint(5, report(SwitchMultilevelReport, [value: (short) it, targetValue: (short) it, duration: (short) 0])) }
+        then:
+        logs.contains("debug: ZDB: dimmer: device level 1 -> output ≈ 20%")
+        logs.contains("debug: ZDB: dimmer: device level 50 -> output ≈ 30%")
+        logs.contains("debug: ZDB: dimmer: device level 99 -> output ≈ 40%")
+        kids[5].attrs.level == 100 // the level event itself is unchanged
+    }
+
     def "dimmer commands: clamping, off at 0, durations, on restores the last level"() {
         given:
         load()
@@ -631,7 +650,7 @@ class MatrixZdbSpec extends Specification {
                         "EP5>SwitchMultilevelSet[dimmingDuration:132, value:40]", // 0x7F + 5 minutes
                         "EP5>SwitchMultilevelSet[dimmingDuration:255, value:0]",
                         "EP5>SwitchMultilevelSet[dimmingDuration:255, value:255]"]
-        scheduled.count { it == "pollDimmer" } == 6
+        scheduled.empty // no follow-up read: the device reports the new level itself
     }
 
     def "on, off and setLevel without a duration use the on/off duration preference"() {
@@ -758,9 +777,21 @@ class MatrixZdbSpec extends Specification {
         kids[5].script.stopLevelChange()
 
         then:
-        hubCommands == ["EP5>SwitchMultilevelStartLevelChange[dimmingDuration:255, ignoreStartLevel:true, incDec:3, startLevel:0, stepSize:0, upDown:true]",
-                        "EP5>SwitchMultilevelStartLevelChange[dimmingDuration:255, ignoreStartLevel:true, incDec:3, startLevel:0, stepSize:0, upDown:false]",
+        hubCommands == ["EP5>SwitchMultilevelStartLevelChange[dimmingDuration:5, ignoreStartLevel:true, incDec:3, startLevel:0, stepSize:0, upDown:true]", // device default 5 s
+                        "EP5>SwitchMultilevelStartLevelChange[dimmingDuration:5, ignoreStartLevel:true, incDec:3, startLevel:0, stepSize:0, upDown:false]",
                         "EP5>SwitchMultilevelStopLevelChange"]
+    }
+
+    def "startLevelChange sends the device's dimming duration, not the device default 0xFF"() {
+        given:
+        load()
+        parentState.deviceConfig = ["2": 130] // 130 = 3 minutes
+
+        when:
+        kids[5].script.startLevelChange("up")
+
+        then:
+        hubCommands == ["EP5>SwitchMultilevelStartLevelChange[dimmingDuration:130, ignoreStartLevel:true, incDec:3, startLevel:0, stepSize:0, upDown:false]"] // 0x7F + 3 minutes
     }
 
     def "reports after a dimmer command are digital, also for the buttons that control the dimmer"() {

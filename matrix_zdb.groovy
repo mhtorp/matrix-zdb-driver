@@ -239,10 +239,6 @@ void syncParameters() {
     sendCommands(syncCommands())
 }
 
-void pollDimmer() {
-    sendCommands([endpointGet(DIMMER_EP)])
-}
-
 /* ---------- Component API (called by child devices) ---------- */
 
 // transitionTime (dimmer only): seconds, or null for the device's on/off duration (parameter 3).
@@ -280,10 +276,12 @@ void componentStartLevelChange(cd, direction) {
     if (!isDimmer(cd, "startLevelChange")) return
     logDebug "componentStartLevelChange(${direction})"
     Integer dimDuration = paramValue(2)
-    markDimmerDigital(decodeDuration(dimDuration != null ? dimDuration : 5))
-    // dimmingDuration 0xFF = the device's dimming duration (parameter 2); incDec 3 = no secondary switch.
+    Integer secs = decodeDuration(dimDuration != null ? dimDuration : 5) // device default 5 s
+    markDimmerDigital(secs)
+    // The dimming duration (parameter 2) is sent explicitly: given 0xFF ("device default"), the device dims far
+    // slower than parameter 2 says. incDec 3 = no secondary switch.
     sendCommands([endpointCommand(DIMMER_EP, zwave.switchMultilevelV4.switchMultilevelStartLevelChange(
-        upDown: direction == "down", ignoreStartLevel: true, startLevel: 0, dimmingDuration: 0xFF, incDec: 3, stepSize: 0))])
+        upDown: direction == "down", ignoreStartLevel: true, startLevel: 0, dimmingDuration: encodeDuration(secs), incDec: 3, stepSize: 0))])
 }
 
 void componentStopLevelChange(cd) {
@@ -291,7 +289,6 @@ void componentStopLevelChange(cd) {
     logDebug "componentStopLevelChange()"
     markDimmerDigital(0)
     sendCommands([endpointCommand(DIMMER_EP, zwave.switchMultilevelV4.switchMultilevelStopLevelChange())])
-    schedulePoll()
 }
 
 void componentRefresh(cd) {
@@ -430,6 +427,7 @@ void zwaveEvent(hubitat.zwave.commands.switchmultilevelv4.SwitchMultilevelReport
     Integer target = cmd.targetValue as Integer
     Integer duration = cmd.duration as Integer
     boolean moving = target != null && target != 0xFE && duration != null && duration > 0
+    if (moving) logDebug "dimmer moving from device level ${cmd.value} to ${target}: reporting the target"
     dimmerEvents(moving ? target : cmd.value as Integer)
 }
 
@@ -534,15 +532,27 @@ private void dimmerEvents(Integer value) {
     if (!cd) return
     String type = eventType(DIMMER_EP)
     if (value == 0) {
+        logDebug "dimmer: device level 0 -> off"
         sendChildEvents(cd, [[name: "switch", value: "off", type: type, descriptionText: "${cd.displayName} was turned off [${type}]"]])
         return
     }
     List<Map> events = [[name: "switch", value: "on", type: type, descriptionText: "${cd.displayName} was turned on [${type}]"]]
     if (value <= 99) {
         Integer level = value == 99 ? 100 : value // the device's maximum is 99; show it as 100%
+        logDebug "dimmer: device level ${value} -> output ≈ ${estimatedOutput(value)}%"
         events << [name: "level", value: level, unit: "%", type: type, descriptionText: "${cd.displayName} level is ${level}% [${type}]"]
+    } else {
+        logDebug "dimmer: device level ${value} -> on, level unchanged"
     }
     sendChildEvents(cd, events)
+}
+
+// Estimated output (% of full) at a device level of 1-99. The device spreads 1-99 over its minimum (parameter 5) and
+// maximum (parameter 6) levels itself and reports the level, not the output. The manual does not say how it rounds.
+private Integer estimatedOutput(Integer level) {
+    Integer min = paramValue(5) ?: 0 // device defaults: 0 and 99
+    Integer max = paramValue(6) ?: 99
+    return Math.round(min + (level - 1) * (max - min) / 98.0) as Integer
 }
 
 private void buttonEvent(Integer button, String action, String type = "physical") {
@@ -573,7 +583,6 @@ private void dimmerSet(Integer value, Integer secs) {
     Integer expected = secs != null ? secs : decodeDuration(paramValue(value in [0, 0xFF] ? 3 : 2) ?: 0)
     markDimmerDigital(expected)
     sendCommands([endpointCommand(DIMMER_EP, zwave.switchMultilevelV4.switchMultilevelSet(value: value, dimmingDuration: duration))])
-    schedulePoll(expected)
 }
 
 /* ---------- Parameters ---------- */
@@ -776,11 +785,6 @@ private void shareFirmwareVersion(String fw) {
             logDebug "could not store the firmware version on ${cd.displayName}: ${e.message}"
         }
     }
-}
-
-// Safety-net poll after a dimmer command, in case the device's own report is missed.
-private void schedulePoll(Integer transitionSecs = 0) {
-    runInMillis((transitionSecs * 1000L) + 2000L, "pollDimmer")
 }
 
 // True if the same id arrived from this device in the last 3 seconds.
